@@ -1,0 +1,126 @@
+name: Build PenguinOS ZeroKernel GKI
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex libssl-dev libelf-dev \
+            python3 zstd cpio rsync git ca-certificates
+
+      - name: Setup AOSP Clang r510928
+        run: |
+          mkdir -p "$HOME/clang"
+          OK=0
+          for URL in \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android15-release/clang-r510928.tar.gz" \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r510928.tar.gz"; do
+            echo "Trying $URL"
+            if curl -fSL --retry 3 "$URL" -o /tmp/clang.tar.gz; then
+              tar -xzf /tmp/clang.tar.gz -C "$HOME/clang"
+              rm -f /tmp/clang.tar.gz
+              if [ -x "$HOME/clang/bin/clang" ]; then
+                OK=1
+                break
+              fi
+            fi
+          done
+          if [ "$OK" -ne 1 ]; then
+            echo "AOSP clang archive failed; installing Ubuntu clang-18/lld-18"
+            sudo apt-get install -y clang-18 lld-18 llvm-18
+            mkdir -p "$HOME/clang/bin"
+            for t in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
+              if command -v "${t}-18" >/dev/null 2>&1; then
+                ln -sf "$(command -v "${t}-18")" "$HOME/clang/bin/$t"
+              fi
+            done
+          fi
+          echo "$HOME/clang/bin" >> "$GITHUB_PATH"
+          "$HOME/clang/bin/clang" --version
+          "$HOME/clang/bin/ld.lld" --version
+
+      - name: Clone ZeroOne-OS sm8735-17 kernel
+        run: |
+          git clone --depth=1 -b sm8735-17 https://github.com/ZeroOne-OS/android_kernel_xiaomi_sm8735.git kernel
+
+      - name: Configure GKI android15-8 + ZeroKernel features
+        run: |
+          cd kernel
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
+
+          # KMI & HyperOS 4 module compatibility
+          ./scripts/config --file out/.config \
+            --set-str LOCALVERSION "-android15-8-ZeroKernel-4k" \
+            --disable LOCALVERSION_AUTO \
+            --enable HZ_250 \
+            --disable HZ_300 \
+            --enable MODVERSIONS \
+            --enable GKI_DYNAMIC_TASK_STRUCT_SIZE \
+            --enable ANDROID_KABI_RESERVE \
+            --disable TRIM_UNUSED_KSYMS \
+            --disable MODULE_SIG_FORCE \
+            --disable MODULE_SIG_PROTECT \
+            --disable DEBUG_INFO_BTF \
+            --disable DEBUG_INFO_DWARF5 \
+            --disable LTO_NONE \
+            --enable LTO_CLANG_THIN
+
+          # ZeroKernel features
+          ./scripts/config --file out/.config \
+            --enable KPROFILES \
+            --set-val KP_DEFAULT_MODE 3 \
+            --enable CPU_BOOSTING \
+            --set-val CPU_BOOST_KICK_KHZ_LITTLE 1286400 \
+            --set-val CPU_BOOST_KICK_KHZ_MID 1800000 \
+            --set-val CPU_BOOST_KICK_KHZ_BIG 1920000 \
+            --set-val CPU_BOOST_KICK_KHZ_PRIME 2400000 \
+            --disable RCU_LAZY_DEFAULT_OFF \
+            --enable WQ_POWER_EFFICIENT_DEFAULT \
+            --enable ZRAM_TRACK_ENTRY_ACTIME \
+            --enable CRYPTO_LZ4HC \
+            --enable TCP_CONG_BBR \
+            --enable DEFAULT_BBR \
+            --set-str DEFAULT_TCP_CONG "bbr" \
+            --enable NET_SCH_FQ \
+            --enable NET_SCH_DEFAULT \
+            --enable DEFAULT_FQ \
+            --set-str DEFAULT_NET_SCH "fq" \
+            --enable CRYPTO_CHACHA20_NEON \
+            --enable CRYPTO_POLY1305_NEON \
+            --enable CRYPTO_AES_ARM64_NEON_BLK \
+            --enable CRYPTO_CRCT10DIF_ARM64_CE \
+            --enable NTSYNC
+
+          make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          echo "=== CONFIG SUMMARY ==="
+          grep -E 'KPROFILES|KP_DEFAULT_MODE|CPU_BOOST|BBR|DEFAULT_FQ|DEFAULT_NET_SCH|NTSYNC|RCU_LAZY|CONFIG_HZ|MODVERSIONS|MODULE_SIG|TRIM_UNUSED|LTO|LOCALVERSION' out/.config || true
+
+      - name: Build Image and modules (for Module.symvers)
+        run: |
+          cd kernel
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 KCFLAGS="-D__ANDROID_COMMON_KERNEL__" Image modules
+          ls -lh out/arch/arm64/boot/Image out/Module.symvers out/.config
+
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: penguinos-zerokernel-gki
+          path: |
+            kernel/out/arch/arm64/boot/Image
+            kernel/out/Module.symvers
+            kernel/out/.config
+          retention-days: 7
