@@ -1,4 +1,4 @@
-name: Build PenguinOS ZeroKernel GKI
+name: Build PenguinKernel GKI (android15-8 KMI)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - name: Free disk space
         run: |
@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential ccache curl flex libssl-dev libelf-dev \
+            bc bison build-essential curl flex libssl-dev libelf-dev \
             python3 zstd cpio rsync git ca-certificates
 
       - name: Setup AOSP Clang r510928
@@ -53,21 +53,38 @@ jobs:
           "$HOME/clang/bin/clang" --version
           "$HOME/clang/bin/ld.lld" --version
 
-      - name: Clone ZeroOne-OS sm8735-17 kernel
+      - name: Clone Google AOSP GKI android15-6.6
         run: |
-          git clone --depth=1 -b sm8735-17 https://github.com/ZeroOne-OS/android_kernel_xiaomi_sm8735.git kernel
+          git clone --depth=1 -b android15-6.6 https://android.googlesource.com/kernel/common.git kernel
 
-      - name: Configure GKI android15-8 + ZeroKernel features
+      - name: Port ZeroKernel KProfiles driver
+        run: |
+          mkdir -p kernel/drivers/kprofiles
+          BASE="https://raw.githubusercontent.com/ZeroOne-OS/android_kernel_xiaomi_sm8735/sm8735-17"
+          for f in drivers/kprofiles/Kconfig drivers/kprofiles/Makefile drivers/kprofiles/main.c drivers/kprofiles/version.h include/linux/kprofiles.h; do
+            curl -fSL --retry 3 "$BASE/$f" -o "kernel/$f"
+          done
+          python3 -c '
+          p = "kernel/drivers/Kconfig"
+          s = open(p).read()
+          idx = s.rfind("endmenu")
+          assert idx != -1
+          s = s[:idx] + "source \"drivers/kprofiles/Kconfig\"\n" + s[idx:]
+          open(p, "w").write(s)
+          m = "kernel/drivers/Makefile"
+          open(m, "a").write("\nobj-$(CONFIG_KPROFILES)\t\t+= kprofiles/\n")
+          '
+
+      - name: Configure GKI android15-8 + ZeroKernel features (LTO_NONE)
         run: |
           cd kernel
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
 
-          # KMI & HyperOS 4 module compatibility
+          # KMI & HyperOS 4 module compatibility (exact android15-8 KMI)
           ./scripts/config --file out/.config \
-            --set-str LOCALVERSION "-android15-8-ZeroKernel-4k" \
+            --set-str LOCALVERSION "-android15-8-PenguinKernel-4k" \
             --disable LOCALVERSION_AUTO \
             --enable HZ_250 \
-            --disable HZ_300 \
             --enable MODVERSIONS \
             --enable GKI_DYNAMIC_TASK_STRUCT_SIZE \
             --enable ANDROID_KABI_RESERVE \
@@ -76,18 +93,13 @@ jobs:
             --disable MODULE_SIG_PROTECT \
             --disable DEBUG_INFO_BTF \
             --disable DEBUG_INFO_DWARF5 \
-            --disable LTO_NONE \
-            --enable LTO_CLANG_THIN
+            --enable LTO_NONE \
+            --disable LTO_CLANG_THIN
 
-          # ZeroKernel features
+          # ZeroKernel features (KProfiles, BBR+FQ, RCU_LAZY, WQ_POWER_EFFICIENT, ZRAM, LZ4HC, NEON Crypto)
           ./scripts/config --file out/.config \
             --enable KPROFILES \
             --set-val KP_DEFAULT_MODE 3 \
-            --enable CPU_BOOSTING \
-            --set-val CPU_BOOST_KICK_KHZ_LITTLE 1286400 \
-            --set-val CPU_BOOST_KICK_KHZ_MID 1800000 \
-            --set-val CPU_BOOST_KICK_KHZ_BIG 1920000 \
-            --set-val CPU_BOOST_KICK_KHZ_PRIME 2400000 \
             --disable RCU_LAZY_DEFAULT_OFF \
             --enable WQ_POWER_EFFICIENT_DEFAULT \
             --enable ZRAM_TRACK_ENTRY_ACTIME \
@@ -102,14 +114,13 @@ jobs:
             --enable CRYPTO_CHACHA20_NEON \
             --enable CRYPTO_POLY1305_NEON \
             --enable CRYPTO_AES_ARM64_NEON_BLK \
-            --enable CRYPTO_CRCT10DIF_ARM64_CE \
-            --enable NTSYNC
+            --enable CRYPTO_CRCT10DIF_ARM64_CE
 
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
           echo "=== CONFIG SUMMARY ==="
-          grep -E 'KPROFILES|KP_DEFAULT_MODE|CPU_BOOST|BBR|DEFAULT_FQ|DEFAULT_NET_SCH|NTSYNC|RCU_LAZY|CONFIG_HZ|MODVERSIONS|MODULE_SIG|TRIM_UNUSED|LTO|LOCALVERSION' out/.config || true
+          grep -E 'KPROFILES|KP_DEFAULT_MODE|BBR|DEFAULT_FQ|DEFAULT_NET_SCH|RCU_LAZY|CONFIG_HZ|MODVERSIONS|MODULE_SIG|TRIM_UNUSED|LTO|LOCALVERSION|CRYPTO_LZ4HC' out/.config || true
 
-      - name: Build Image and modules (for Module.symvers)
+      - name: Build Image and modules
         run: |
           cd kernel
           make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 KCFLAGS="-D__ANDROID_COMMON_KERNEL__" Image modules
@@ -118,7 +129,7 @@ jobs:
       - name: Upload kernel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: penguinos-zerokernel-gki
+          name: penguinos-gki-kmi
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/Module.symvers
