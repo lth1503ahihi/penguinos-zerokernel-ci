@@ -1,4 +1,4 @@
-name: Build PenguinKernel GKI (android15-8 KMI)
+name: Build PenguinKernel GKI (android15-8 KMI + BTF)
 
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential curl flex libssl-dev libelf-dev \
-            python3 zstd cpio rsync git ca-certificates
+            python3 zstd cpio rsync git ca-certificates dwarves
 
       - name: Setup AOSP Clang r510928
         run: |
@@ -51,7 +51,7 @@ jobs:
           fi
           echo "$HOME/clang/bin" >> "$GITHUB_PATH"
           "$HOME/clang/bin/clang" --version
-          "$HOME/clang/bin/ld.lld" --version
+          pahole --version
 
       - name: Clone Google AOSP GKI android15-6.6
         run: |
@@ -75,12 +75,12 @@ jobs:
           open(m, "a").write("\nobj-$(CONFIG_KPROFILES)\t\t+= kprofiles/\n")
           '
 
-      - name: Configure GKI android15-8 + ZeroKernel features (LTO_NONE)
+      - name: Configure GKI android15-8 + ZeroKernel features (BTF + LTO_NONE)
         run: |
           cd kernel
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
 
-          # KMI & HyperOS 4 module compatibility (exact android15-8 KMI)
+          # Keep DEBUG_INFO_BTF, DEBUG_INFO_DWARF5, MODULE_SIG_PROTECT intact for exact KMI!
           ./scripts/config --file out/.config \
             --set-str LOCALVERSION "-android15-8-PenguinKernel-4k" \
             --disable LOCALVERSION_AUTO \
@@ -90,13 +90,10 @@ jobs:
             --enable ANDROID_KABI_RESERVE \
             --disable TRIM_UNUSED_KSYMS \
             --disable MODULE_SIG_FORCE \
-            --disable MODULE_SIG_PROTECT \
-            --disable DEBUG_INFO_BTF \
-            --disable DEBUG_INFO_DWARF5 \
             --enable LTO_NONE \
             --disable LTO_CLANG_THIN
 
-          # ZeroKernel features (KProfiles, BBR+FQ, RCU_LAZY, WQ_POWER_EFFICIENT, ZRAM, LZ4HC, NEON Crypto)
+          # ZeroKernel features
           ./scripts/config --file out/.config \
             --enable KPROFILES \
             --set-val KP_DEFAULT_MODE 3 \
@@ -118,7 +115,7 @@ jobs:
 
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
           echo "=== CONFIG SUMMARY ==="
-          grep -E 'KPROFILES|KP_DEFAULT_MODE|BBR|DEFAULT_FQ|DEFAULT_NET_SCH|RCU_LAZY|CONFIG_HZ|MODVERSIONS|MODULE_SIG|TRIM_UNUSED|LTO|LOCALVERSION|CRYPTO_LZ4HC' out/.config || true
+          grep -E 'KPROFILES|KP_DEFAULT_MODE|BBR|DEFAULT_FQ|DEFAULT_NET_SCH|RCU_LAZY|CONFIG_HZ|MODVERSIONS|MODULE_SIG|DEBUG_INFO_BTF|TRIM_UNUSED|LTO|LOCALVERSION' out/.config || true
 
       - name: Build Image and modules
         run: |
@@ -130,6 +127,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: penguinos-gki-kmi
+          include-hidden-files: true
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/Module.symvers
