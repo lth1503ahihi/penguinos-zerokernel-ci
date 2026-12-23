@@ -9,10 +9,10 @@ index 000000000..a161f38ef
 \ No newline at end of file
 diff --git a/drivers/penguinsu/penguinsu.c b/drivers/penguinsu/penguinsu.c
 new file mode 100644
-index 000000000..27d5562cf
+index 000000000..2a0f59217
 --- /dev/null
 +++ b/drivers/penguinsu/penguinsu.c
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,217 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * PenguinSU - "UID=0" isolated native root cho PenguinOS.
@@ -32,6 +32,7 @@ index 000000000..27d5562cf
 +#include <linux/string.h>
 +#include <linux/uaccess.h>
 +#include <linux/penguinsu.h>
++#include <linux/seccomp.h>
 +
 +#include "../../security/selinux/include/objsec.h"
 +
@@ -166,6 +167,21 @@ index 000000000..27d5562cf
 +		tsec->exec_sid = 0;
 +	}
 +	commit_creds(new);
++
++	/*
++	 * Gỡ seccomp filter của app (Termux/Shizuku/...) — nếu không, sau khi
++	 * elevate shell vẫn thừa hưởng filter của app và các syscall bị chặn
++	 * sẽ giết tiến trình bằng SIGSYS (Unknown signal 31).
++	 */
++	current->flags |= PF_EXITING;
++	seccomp_filter_release(current);
++	current->flags &= ~PF_EXITING;
++	clear_tsk_thread_flag(current, TIF_SECCOMP);
++	spin_lock_irq(&current->sighand->siglock);
++	current->seccomp.mode = SECCOMP_MODE_DISABLED;
++	atomic_set(&current->seccomp.filter_count, 0);
++	spin_unlock_irq(&current->sighand->siglock);
++
 +	return 0;
 +}
 +
