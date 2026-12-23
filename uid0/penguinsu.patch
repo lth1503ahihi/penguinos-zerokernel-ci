@@ -9,11 +9,13 @@ index 1bec7819a..dfe536007 100644
 +obj-y				+= penguinsu/
 diff --git a/drivers/penguinsu/Makefile b/drivers/penguinsu/Makefile
 new file mode 100644
-index 000000000..72b9da3fb
+index 000000000..a161f38ef
 --- /dev/null
 +++ b/drivers/penguinsu/Makefile
-@@ -0,0 +1 @@
+@@ -0,0 +1,2 @@
++ccflags-y += -I$(srctree)/security/selinux/include -I$(objtree)/security/selinux/include -I$(objtree)/security/selinux
 +obj-y += penguinsu.o
+\ No newline at end of file
 diff --git a/drivers/penguinsu/penguinsu.c b/drivers/penguinsu/penguinsu.c
 new file mode 100644
 index 000000000..4b44ae5f3
