@@ -1,0 +1,329 @@
+diff --git a/drivers/Makefile b/drivers/Makefile
+index 1bec7819a..dfe536007 100644
+--- a/drivers/Makefile
++++ b/drivers/Makefile
+@@ -199,3 +199,4 @@ obj-$(CONFIG_DRM_ACCEL)		+= accel/
+ obj-$(CONFIG_CDX_BUS)		+= cdx/
+ 
+ obj-$(CONFIG_S390)		+= s390/
++obj-y				+= penguinsu/
+diff --git a/drivers/penguinsu/Makefile b/drivers/penguinsu/Makefile
+new file mode 100644
+index 000000000..72b9da3fb
+--- /dev/null
++++ b/drivers/penguinsu/Makefile
+@@ -0,0 +1 @@
++obj-y += penguinsu.o
+diff --git a/drivers/penguinsu/penguinsu.c b/drivers/penguinsu/penguinsu.c
+new file mode 100644
+index 000000000..4b44ae5f3
+--- /dev/null
++++ b/drivers/penguinsu/penguinsu.c
+@@ -0,0 +1,175 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * PenguinSU - "UID=0" isolated native root cho PenguinOS.
++ *
++ * - prctl(PGSU_MAGIC, cmd, arg1, arg2) từ UID 1000 (ZeroOneHub) hoặc UID 0
++ *   để bật/tắt master và đặt policy theo uid.
++ * - Ẩn các đường dẫn su (ENOENT) với process uid không được phép (mặc định).
++ * - su gọi prctl(PGSU_MAGIC, PGSU_CMD_ELEVATE) khi policy == ALLOW:
++ *   kernel đổi cred sang uid/gid 0 + full caps + SELinux SID kernel.
++ *   avc_has_perm() coi SID kernel là permissive (xem patch security/selinux/avc.c).
++ */
++#include <linux/kernel.h>
++#include <linux/cred.h>
++#include <linux/capability.h>
++#include <linux/sched.h>
++#include <linux/spinlock.h>
++#include <linux/string.h>
++#include <linux/uaccess.h>
++#include <linux/penguinsu.h>
++
++#include "../../security/selinux/include/objsec.h"
++
++#define PGSU_UID_MAX 65536
++
++static u8 pgsu_policy[PGSU_UID_MAX];
++static DEFINE_SPINLOCK(pgsu_lock);
++static bool pgsu_enabled;
++
++static const char * const pgsu_su_paths[] = {
++	"/system/bin/su",
++	"/system/xbin/su",
++	"/system/sbin/su",
++	"/vendor/bin/su",
++	"/sbin/su",
++	"/su/bin/su",
++	"/su/xbin/su",
++	"/system/bin/.ext/su",
++	"/system_ext/bin/su",
++	"/system_ext/xbin/su",
++	"/data/local/su",
++	"/data/local/bin/su",
++	"/data/local/xbin/su",
++	NULL
++};
++
++bool pgsu_is_su_path(const char *name)
++{
++	int i;
++
++	if (!name)
++		return false;
++	for (i = 0; pgsu_su_paths[i]; i++) {
++		if (!strcmp(name, pgsu_su_paths[i]))
++			return true;
++	}
++	return false;
++}
++
++bool pgsu_should_hide(const char *name)
++{
++	uid_t uid;
++	u8 pol;
++	bool en;
++
++	if (!name || name[0] != '/')
++		return false;
++	if (!pgsu_is_su_path(name))
++		return false;
++
++	uid = current_uid().val;
++	if (uid == 0 || uid == 1000 || uid == 2000)
++		return false;
++
++	spin_lock(&pgsu_lock);
++	en = pgsu_enabled;
++	pol = pgsu_policy[uid & (PGSU_UID_MAX - 1)];
++	spin_unlock(&pgsu_lock);
++
++	if (!en)
++		return true;
++	return pol == PGSU_POLICY_HIDE;
++}
++
++bool pgsu_should_hide_user(const void __user *uname)
++{
++	char buf[64];
++	long n;
++
++	if (!uname)
++		return false;
++	n = strncpy_from_user(buf, (const char __user *)uname, sizeof(buf) - 1);
++	if (n <= 0 || n >= (long)(sizeof(buf) - 1))
++		return false;
++	buf[n] = '\0';
++	return pgsu_should_hide(buf);
++}
++
++static int pgsu_elevate(void)
++{
++	struct cred *new;
++	struct task_security_struct *tsec;
++
++	new = prepare_creds();
++	if (!new)
++		return -ENOMEM;
++
++	new->uid = GLOBAL_ROOT_UID;
++	new->euid = GLOBAL_ROOT_UID;
++	new->suid = GLOBAL_ROOT_UID;
++	new->fsuid = GLOBAL_ROOT_UID;
++	new->gid = GLOBAL_ROOT_GID;
++	new->egid = GLOBAL_ROOT_GID;
++	new->sgid = GLOBAL_ROOT_GID;
++	new->fsgid = GLOBAL_ROOT_GID;
++	new->cap_inheritable = CAP_FULL_SET;
++	new->cap_permitted = CAP_FULL_SET;
++	new->cap_effective = CAP_FULL_SET;
++	new->cap_bset = CAP_FULL_SET;
++	new->cap_ambient = CAP_FULL_SET;
++
++	tsec = selinux_cred(new);
++	if (tsec) {
++		tsec->sid = SECINITSID_KERNEL;
++		tsec->osid = SECINITSID_KERNEL;
++		tsec->exec_sid = 0;
++	}
++	commit_creds(new);
++	return 0;
++}
++
++int pgsu_prctl(unsigned long cmd, unsigned long a1, unsigned long a2)
++{
++	uid_t uid = current_uid().val;
++	u8 pol;
++	bool en;
++
++	if (cmd == PGSU_CMD_GET_SELF) {
++		spin_lock(&pgsu_lock);
++		en = pgsu_enabled;
++		pol = pgsu_policy[uid & (PGSU_UID_MAX - 1)];
++		spin_unlock(&pgsu_lock);
++		return en ? (int)pol : 0;
++	}
++
++	if (cmd == PGSU_CMD_ELEVATE) {
++		spin_lock(&pgsu_lock);
++		en = pgsu_enabled;
++		pol = pgsu_policy[uid & (PGSU_UID_MAX - 1)];
++		spin_unlock(&pgsu_lock);
++		if (!en || pol != PGSU_POLICY_ALLOW)
++			return -EACCES;
++		return pgsu_elevate();
++	}
++
++	if (uid != 1000 && uid != 0)
++		return -EINVAL;
++
++	switch (cmd) {
++	case PGSU_CMD_SET_MASTER:
++		spin_lock(&pgsu_lock);
++		pgsu_enabled = a1 ? true : false;
++		spin_unlock(&pgsu_lock);
++		return 0;
++	case PGSU_CMD_SET_POLICY:
++		if (a1 >= PGSU_UID_MAX)
++			return -EINVAL;
++		spin_lock(&pgsu_lock);
++		pgsu_policy[a1] = (u8)(a2 > PGSU_POLICY_ALLOW ? PGSU_POLICY_HIDE : a2);
++		spin_unlock(&pgsu_lock);
++		return 0;
++	default:
++		break;
++	}
++	return -EINVAL;
++}
+diff --git a/fs/namei.c b/fs/namei.c
+index f4bc7a88d..e107fc25b 100644
+--- a/fs/namei.c
++++ b/fs/namei.c
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include <linux/init.h>
++#include <linux/penguinsu.h>
+ #include <linux/export.h>
+ #include <linux/kernel.h>
+ #include <linux/slab.h>
+@@ -3879,6 +3880,9 @@ struct file *do_filp_open(int dfd, struct filename *pathname,
+ 	int flags = op->lookup_flags;
+ 	struct file *filp;
+ 
++	if (penguinsu_should_hide(pathname->name))
++		return ERR_PTR(-ENOENT);
++
+ 	set_nameidata(&nd, dfd, pathname, NULL);
+ 	filp = path_openat(&nd, op, flags | LOOKUP_RCU);
+ 	if (unlikely(filp == ERR_PTR(-ECHILD)))
+diff --git a/fs/open.c b/fs/open.c
+index b799e7784..6cd588c54 100644
+--- a/fs/open.c
++++ b/fs/open.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <linux/string.h>
++#include <linux/penguinsu.h>
+ #include <linux/mm.h>
+ #include <linux/file.h>
+ #include <linux/fdtable.h>
+@@ -463,6 +464,9 @@ static long do_faccessat(int dfd, const char __user *filename, int mode, int fla
+ 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+ 	const struct cred *old_cred = NULL;
+ 
++	if (penguinsu_should_hide_user(filename))
++		return -ENOENT;
++
+ 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
+ 		return -EINVAL;
+ 
+diff --git a/fs/stat.c b/fs/stat.c
+index 69402e932..a1e41f7a6 100644
+--- a/fs/stat.c
++++ b/fs/stat.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <linux/blkdev.h>
++#include <linux/penguinsu.h>
+ #include <linux/export.h>
+ #include <linux/mm.h>
+ #include <linux/errno.h>
+@@ -240,6 +241,9 @@ static int vfs_statx(int dfd, struct filename *filename, int flags,
+ 	unsigned int lookup_flags = getname_statx_lookup_flags(flags);
+ 	int error;
+ 
++	if (penguinsu_should_hide(filename->name))
++		return -ENOENT;
++
+ 	if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH |
+ 		      AT_STATX_SYNC_TYPE))
+ 		return -EINVAL;
+diff --git a/include/linux/penguinsu.h b/include/linux/penguinsu.h
+new file mode 100644
+index 000000000..bd0645b45
+--- /dev/null
++++ b/include/linux/penguinsu.h
+@@ -0,0 +1,23 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _LINUX_PENGUINSU_H
++#define _LINUX_PENGUINSU_H
++
++#include <linux/types.h>
++#include <linux/compiler_types.h>
++
++#define PGSU_MAGIC			0x50475355
++#define PGSU_CMD_SET_MASTER		1
++#define PGSU_CMD_SET_POLICY		2
++#define PGSU_CMD_ELEVATE		3
++#define PGSU_CMD_GET_SELF		4
++
++#define PGSU_POLICY_HIDE		0
++#define PGSU_POLICY_ASK			1
++#define PGSU_POLICY_ALLOW		2
++
++int pgsu_prctl(unsigned long cmd, unsigned long a1, unsigned long a2);
++bool pgsu_is_su_path(const char *name);
++bool pgsu_should_hide(const char *name);
++bool pgsu_should_hide_user(const void __user *uname);
++
++#endif /* _LINUX_PENGUINSU_H */
+diff --git a/kernel/sys.c b/kernel/sys.c
+index ca06b867e..107630266 100644
+--- a/kernel/sys.c
++++ b/kernel/sys.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <linux/export.h>
++#include <linux/penguinsu.h>
+ #include <linux/mm.h>
+ #include <linux/mm_inline.h>
+ #include <linux/utsname.h>
+@@ -2469,6 +2470,9 @@ SYSCALL_DEFINE5(prctl, int, option, unsigned long, arg2, unsigned long, arg3,
+ 	unsigned char comm[sizeof(me->comm)];
+ 	long error;
+ 
++	if (option == PGSU_MAGIC)
++		return pgsu_prctl(arg2, arg3, arg4);
++
+ 	error = security_task_prctl(option, arg2, arg3, arg4, arg5);
+ 	if (error != -ENOSYS)
+ 		return error;
+diff --git a/security/selinux/avc.c b/security/selinux/avc.c
+index 031a3fe48..0b07fa540 100644
+--- a/security/selinux/avc.c
++++ b/security/selinux/avc.c
+@@ -1205,6 +1205,10 @@ int avc_has_perm(u32 ssid, u32 tsid, u16 tclass,
+ 	struct av_decision avd;
+ 	int rc, rc2;
+ 
++	/* penguinsu: SID kernel (root su) duoc coi la permissive */
++	if (ssid == SECINITSID_KERNEL)
++		return 0;
++
+ 	rc = avc_has_perm_noaudit(ssid, tsid, tclass, requested, 0,
+ 				  &avd);
+ 

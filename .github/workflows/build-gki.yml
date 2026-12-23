@@ -75,6 +75,11 @@ jobs:
           open(m, "a").write("\nobj-$(CONFIG_KPROFILES)\t\t+= kprofiles/\n")
           '
 
+      - name: Apply PenguinSU (UID=0) driver patch
+        run: |
+          git -C kernel apply --whitespace=nowarn "$GITHUB_WORKSPACE/uid0/penguinsu.patch"
+          ls -l kernel/drivers/penguinsu
+
       - name: Configure GKI android15-8 + ZeroKernel features (BTF + LTO_NONE)
         run: |
           cd kernel
