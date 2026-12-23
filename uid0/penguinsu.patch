@@ -18,7 +18,7 @@ index 000000000..a161f38ef
 \ No newline at end of file
 diff --git a/drivers/penguinsu/penguinsu.c b/drivers/penguinsu/penguinsu.c
 new file mode 100644
-index 000000000..4b44ae5f3
+index 000000000..b49619e7d
 --- /dev/null
 +++ b/drivers/penguinsu/penguinsu.c
 @@ -0,0 +1,175 @@
@@ -26,12 +26,12 @@ index 000000000..4b44ae5f3
 +/*
 + * PenguinSU - "UID=0" isolated native root cho PenguinOS.
 + *
-+ * - prctl(PGSU_MAGIC, cmd, arg1, arg2) từ UID 1000 (ZeroOneHub) hoặc UID 0
-+ *   để bật/tắt master và đặt policy theo uid.
-+ * - Ẩn các đường dẫn su (ENOENT) với process uid không được phép (mặc định).
-+ * - su gọi prctl(PGSU_MAGIC, PGSU_CMD_ELEVATE) khi policy == ALLOW:
-+ *   kernel đổi cred sang uid/gid 0 + full caps + SELinux SID kernel.
-+ *   avc_has_perm() coi SID kernel là permissive (xem patch security/selinux/avc.c).
++ * - prctl(PGSU_MAGIC, cmd, arg1, arg2) tá»« UID 1000 (ZeroOneHub) hoáº·c UID 0
++ *   Ä‘á»ƒ báº­t/táº¯t master vÃ  Ä‘áº·t policy theo uid.
++ * - áº¨n cÃ¡c Ä‘Æ°á»ng dáº«n su (ENOENT) vá»›i process uid khÃ´ng Ä‘Æ°á»£c phÃ©p (máº·c Ä‘á»‹nh).
++ * - su gá»i prctl(PGSU_MAGIC, PGSU_CMD_ELEVATE) khi policy == ALLOW:
++ *   kernel Ä‘á»•i cred sang uid/gid 0 + full caps + SELinux SID kernel.
++ *   avc_has_perm() coi SID kernel lÃ  permissive (xem patch security/selinux/avc.c).
 + */
 +#include <linux/kernel.h>
 +#include <linux/cred.h>
@@ -176,7 +176,7 @@ index 000000000..4b44ae5f3
 +		return pgsu_elevate();
 +	}
 +
-+	if (uid != 1000 && uid != 0)
++	if (uid != 1000 && uid != 0 && uid != 2000)
 +		return -EINVAL;
 +
 +	switch (cmd) {
