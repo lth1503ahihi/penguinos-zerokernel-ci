@@ -312,10 +312,9 @@ index ca06b867e..107630266 100644
  	if (error != -ENOSYS)
  		return error;
 diff --git a/security/selinux/avc.c b/security/selinux/avc.c
-index 031a3fe48..3bae8b967 100644
 --- a/security/selinux/avc.c
 +++ b/security/selinux/avc.c
-@@ -1160,6 +1160,14 @@ inline int avc_has_perm_noaudit(u32 ssid, u32 tsid,
+@@ -1160,6 +1160,14 @@
  	u32 denied;
  	struct avc_node *node;
  
@@ -327,10 +326,10 @@ index 031a3fe48..3bae8b967 100644
 +		return 0;
 +	}
 +
- 	if (WARN_ON(!requested)) {
- 		/* Provide a deny-all, audit-all decision to the caller. */
- 		*avd = (struct av_decision){ .auditdeny = 0xffffffff };
-@@ -1205,6 +1213,10 @@ int avc_has_perm(u32 ssid, u32 tsid, u16 tclass,
+ 	if (WARN_ON(!requested))
+ 		return -EACCES;
+ 
+@@ -1202,6 +1210,10 @@
  	struct av_decision avd;
  	int rc, rc2;
  
