@@ -9,10 +9,10 @@ index 000000000..a161f38ef
 \ No newline at end of file
 diff --git a/drivers/penguinsu/penguinsu.c b/drivers/penguinsu/penguinsu.c
 new file mode 100644
-index 000000000..b49619e7d
+index 000000000..27d5562cf
 --- /dev/null
 +++ b/drivers/penguinsu/penguinsu.c
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,201 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * PenguinSU - "UID=0" isolated native root cho PenguinOS.
@@ -108,6 +108,32 @@ index 000000000..b49619e7d
 +		return false;
 +	buf[n] = '\0';
 +	return pgsu_should_hide(buf);
++}
++
++bool pgsu_should_hide_dirent(const char *name, int namelen)
++{
++	uid_t uid;
++	u8 pol;
++	bool en;
++
++	if (!name || namelen <= 0)
++		return false;
++	if (!((namelen == 2 && !strncmp(name, "su", 2)) ||
++	      (namelen == 7 && !strncmp(name, "pgsuctl", 7))))
++		return false;
++
++	uid = current_uid().val;
++	if (uid == 0 || uid == 1000 || uid == 2000)
++		return false;
++
++	spin_lock(&pgsu_lock);
++	en = pgsu_enabled;
++	pol = pgsu_policy[uid & (PGSU_UID_MAX - 1)];
++	spin_unlock(&pgsu_lock);
++
++	if (!en)
++		return true;
++	return pol == PGSU_POLICY_HIDE;
 +}
 +
 +static int pgsu_elevate(void)
@@ -262,10 +288,10 @@ index 69402e932..b983f4bc7 100644
  		return -EINVAL;
 diff --git a/include/linux/penguinsu.h b/include/linux/penguinsu.h
 new file mode 100644
-index 000000000..bd0645b45
+index 000000000..684e90f27
 --- /dev/null
 +++ b/include/linux/penguinsu.h
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,24 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +#ifndef _LINUX_PENGUINSU_H
 +#define _LINUX_PENGUINSU_H
@@ -287,6 +313,7 @@ index 000000000..bd0645b45
 +bool pgsu_is_su_path(const char *name);
 +bool pgsu_should_hide(const char *name);
 +bool pgsu_should_hide_user(const void __user *uname);
++bool pgsu_should_hide_dirent(const char *name, int namelen);
 +
 +#endif /* _LINUX_PENGUINSU_H */
 diff --git a/kernel/sys.c b/kernel/sys.c
@@ -340,3 +367,44 @@ diff --git a/security/selinux/avc.c b/security/selinux/avc.c
  	rc = avc_has_perm_noaudit(ssid, tsid, tclass, requested, 0,
  				  &avd);
  
+diff --git a/fs/readdir.c b/fs/readdir.c
+--- a/fs/readdir.c
++++ b/fs/readdir.c
+@@ -23,6 +23,7 @@
+ #include <linux/uaccess.h>
+ 
+ #include <asm/unaligned.h>
++#include <linux/penguinsu.h>
+ 
+ /*
+  * Some filesystems were never converted to '->iterate_shared()'
+@@ -266,6 +267,9 @@
+ 		sizeof(long));
+ 	int prev_reclen;
+ 
++	if (pgsu_should_hide_dirent(name, namlen))
++		return true;
++
+ 	buf->error = verify_dirent_name(name, namlen);
+ 	if (unlikely(buf->error))
+ 		return false;
+@@ -353,6 +357,9 @@
+ 		sizeof(u64));
+ 	int prev_reclen;
+ 
++	if (pgsu_should_hide_dirent(name, namlen))
++		return true;
++
+ 	buf->error = verify_dirent_name(name, namlen);
+ 	if (unlikely(buf->error))
+ 		return false;
+@@ -518,6 +525,9 @@
+ 		namlen + 2, sizeof(compat_long_t));
+ 	int prev_reclen;
+ 
++	if (pgsu_should_hide_dirent(name, namlen))
++		return true;
++
+ 	buf->error = verify_dirent_name(name, namlen);
+ 	if (unlikely(buf->error))
+ 		return false;
