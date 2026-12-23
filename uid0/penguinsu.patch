@@ -189,7 +189,7 @@ index 000000000..b49619e7d
 +	return -EINVAL;
 +}
 diff --git a/fs/namei.c b/fs/namei.c
-index f4bc7a88d..e107fc25b 100644
+index f4bc7a88d..1c9035a90 100644
 --- a/fs/namei.c
 +++ b/fs/namei.c
 @@ -16,6 +16,7 @@
@@ -204,14 +204,14 @@ index f4bc7a88d..e107fc25b 100644
  	int flags = op->lookup_flags;
  	struct file *filp;
  
-+	if (penguinsu_should_hide(pathname->name))
++	if (pgsu_should_hide(pathname->name))
 +		return ERR_PTR(-ENOENT);
 +
  	set_nameidata(&nd, dfd, pathname, NULL);
  	filp = path_openat(&nd, op, flags | LOOKUP_RCU);
  	if (unlikely(filp == ERR_PTR(-ECHILD)))
 diff --git a/fs/open.c b/fs/open.c
-index b799e7784..6cd588c54 100644
+index b799e7784..03d430cb7 100644
 --- a/fs/open.c
 +++ b/fs/open.c
 @@ -6,6 +6,7 @@
@@ -226,14 +226,14 @@ index b799e7784..6cd588c54 100644
  	unsigned int lookup_flags = LOOKUP_FOLLOW;
  	const struct cred *old_cred = NULL;
  
-+	if (penguinsu_should_hide_user(filename))
++	if (pgsu_should_hide_user(filename))
 +		return -ENOENT;
 +
  	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
  		return -EINVAL;
  
 diff --git a/fs/stat.c b/fs/stat.c
-index 69402e932..a1e41f7a6 100644
+index 69402e932..20658369f 100644
 --- a/fs/stat.c
 +++ b/fs/stat.c
 @@ -6,6 +6,7 @@
@@ -248,7 +248,7 @@ index 69402e932..a1e41f7a6 100644
  	unsigned int lookup_flags = getname_statx_lookup_flags(flags);
  	int error;
  
-+	if (penguinsu_should_hide(filename->name))
++	if (pgsu_should_hide(filename->name))
 +		return -ENOENT;
 +
  	if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH |
