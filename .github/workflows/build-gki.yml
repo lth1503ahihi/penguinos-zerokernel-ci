@@ -81,6 +81,7 @@ jobs:
       - name: Apply PenguinSU (UID=0) driver patch
         run: |
           git -C kernel apply --whitespace=nowarn "$GITHUB_WORKSPACE/uid0/penguinsu.patch"
+          grep -q 'penguinsu/' kernel/drivers/Makefile || echo 'obj-y += penguinsu/' >> kernel/drivers/Makefile
           ls -l kernel/drivers/penguinsu
 
       - name: Configure GKI android15-8 + ZeroKernel features (BTF + LTO_NONE)
