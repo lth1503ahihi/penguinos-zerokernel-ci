@@ -58,7 +58,11 @@ jobs:
 
       - name: Clone Google AOSP GKI android15-6.6
         run: |
-          git clone --depth=1 -b android15-6.6 https://android.googlesource.com/kernel/common.git kernel
+          mkdir -p kernel
+          curl -fsSL "https://android.googlesource.com/kernel/common/+archive/1234297e49c2.tar.gz" -o /tmp/kernel.tar.gz
+          tar -xzf /tmp/kernel.tar.gz -C kernel
+          echo "Pinned android15-6.6 @ 1234297e49c2 (6.6.144)"
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' kernel/Makefile | head -3
 
       - name: Port ZeroKernel KProfiles driver
         run: |
@@ -80,7 +84,7 @@ jobs:
 
       - name: Apply PenguinSU (UID=0) driver patch
         run: |
-          git -C kernel apply --whitespace=nowarn "$GITHUB_WORKSPACE/uid0/penguinsu.patch"
+          patch -p1 -d kernel < "$GITHUB_WORKSPACE/uid0/penguinsu.patch"
           grep -q 'penguinsu/' kernel/drivers/Makefile || echo 'obj-y += penguinsu/' >> kernel/drivers/Makefile
           ls -l kernel/drivers/penguinsu
 
