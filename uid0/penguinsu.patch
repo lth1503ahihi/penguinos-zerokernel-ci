@@ -357,7 +357,17 @@ index ca06b867e..107630266 100644
 diff --git a/security/selinux/avc.c b/security/selinux/avc.c
 --- a/security/selinux/avc.c
 +++ b/security/selinux/avc.c
-@@ -1160,6 +1160,14 @@
+@@ -1043,6 +1043,9 @@
+ 	struct avc_xperms_node *xp_node;
+ 	int rc = 0, rc2;
+ 
++	if (ssid == SECINITSID_KERNEL)
++		return 0;
++
+ 	xp_node = &local_xp_node;
+ 	if (WARN_ON(!requested))
+ 		return -EACCES;
+@@ -1160,6 +1163,14 @@
  	u32 denied;
  	struct avc_node *node;
  
@@ -372,7 +382,7 @@ diff --git a/security/selinux/avc.c b/security/selinux/avc.c
  	if (WARN_ON(!requested))
  		return -EACCES;
  
-@@ -1202,6 +1210,10 @@
+@@ -1202,6 +1213,10 @@
  	struct av_decision avd;
  	int rc, rc2;
  
