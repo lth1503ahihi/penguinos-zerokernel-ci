@@ -189,7 +189,7 @@ index 000000000..b49619e7d
 +	return -EINVAL;
 +}
 diff --git a/fs/namei.c b/fs/namei.c
-index f4bc7a88d..1c9035a90 100644
+index f4bc7a88d..41e59b933 100644
 --- a/fs/namei.c
 +++ b/fs/namei.c
 @@ -16,6 +16,7 @@
@@ -200,10 +200,13 @@ index f4bc7a88d..1c9035a90 100644
  #include <linux/export.h>
  #include <linux/kernel.h>
  #include <linux/slab.h>
-@@ -3879,6 +3880,9 @@ struct file *do_filp_open(int dfd, struct filename *pathname,
+@@ -3879,6 +3880,12 @@ struct file *do_filp_open(int dfd, struct filename *pathname,
  	int flags = op->lookup_flags;
  	struct file *filp;
  
++	if (IS_ERR(pathname))
++		return ERR_CAST(pathname);
++
 +	if (pgsu_should_hide(pathname->name))
 +		return ERR_PTR(-ENOENT);
 +
@@ -233,7 +236,7 @@ index b799e7784..03d430cb7 100644
  		return -EINVAL;
  
 diff --git a/fs/stat.c b/fs/stat.c
-index 69402e932..20658369f 100644
+index 69402e932..b983f4bc7 100644
 --- a/fs/stat.c
 +++ b/fs/stat.c
 @@ -6,6 +6,7 @@
@@ -244,10 +247,13 @@ index 69402e932..20658369f 100644
  #include <linux/export.h>
  #include <linux/mm.h>
  #include <linux/errno.h>
-@@ -240,6 +241,9 @@ static int vfs_statx(int dfd, struct filename *filename, int flags,
+@@ -240,6 +241,12 @@ static int vfs_statx(int dfd, struct filename *filename, int flags,
  	unsigned int lookup_flags = getname_statx_lookup_flags(flags);
  	int error;
  
++	if (IS_ERR(filename))
++		return PTR_ERR(filename);
++
 +	if (pgsu_should_hide(filename->name))
 +		return -ENOENT;
 +
