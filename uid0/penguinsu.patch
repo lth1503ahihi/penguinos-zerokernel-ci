@@ -1,12 +1,3 @@
-diff --git a/drivers/Makefile b/drivers/Makefile
-index 1bec7819a..dfe536007 100644
---- a/drivers/Makefile
-+++ b/drivers/Makefile
-@@ -199,3 +199,4 @@ obj-$(CONFIG_DRM_ACCEL)		+= accel/
- obj-$(CONFIG_CDX_BUS)		+= cdx/
- 
- obj-$(CONFIG_S390)		+= s390/
-+obj-y				+= penguinsu/
 diff --git a/drivers/penguinsu/Makefile b/drivers/penguinsu/Makefile
 new file mode 100644
 index 000000000..a161f38ef
