@@ -84,7 +84,7 @@ index 000000000..3ac98f7aa
 +		return false;
 +
 +	uid = current_uid().val;
-+	if (uid == 0 || uid == 1000 || uid == 2000)
++	if (uid == 0)
 +		return false;
 +
 +	spin_lock(&pgsu_lock);
@@ -117,7 +117,7 @@ index 000000000..3ac98f7aa
 +	u8 pol;
 +	bool en;
 +
-+	if (uid == 0 || uid == 1000 || uid == 2000)
++	if (uid == 0)
 +		return false;
 +	spin_lock(&pgsu_lock);
 +	en = pgsu_enabled;
@@ -141,7 +141,7 @@ index 000000000..3ac98f7aa
 +		return false;
 +
 +	uid = current_uid().val;
-+	if (uid == 0 || uid == 1000 || uid == 2000)
++	if (uid == 0)
 +		return false;
 +
 +	spin_lock(&pgsu_lock);
