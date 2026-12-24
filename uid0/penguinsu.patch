@@ -53,6 +53,8 @@ index 000000000..3ac98f7aa
 +	"/system/bin/.ext/su",
 +	"/system_ext/bin/su",
 +	"/system_ext/xbin/su",
++	"/bin/su",
++	"/system_ext/bin/pgsuctl",
 +	"/data/local/su",
 +	"/data/local/bin/su",
 +	"/data/local/xbin/su",
@@ -80,6 +82,8 @@ index 000000000..3ac98f7aa
 +
 +	if (!name || name[0] != '/')
 +		return false;
++	if (!strncmp(name, "/proc/self/root/", 16))
++		name += 15;
 +	if (!pgsu_is_su_path(name))
 +		return false;
 +
