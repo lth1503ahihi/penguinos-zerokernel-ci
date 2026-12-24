@@ -9,10 +9,10 @@ index 000000000..a161f38ef
 \ No newline at end of file
 diff --git a/drivers/penguinsu/penguinsu.c b/drivers/penguinsu/penguinsu.c
 new file mode 100644
-index 000000000..2a0f59217
+index 000000000..3ac98f7aa
 --- /dev/null
 +++ b/drivers/penguinsu/penguinsu.c
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,234 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * PenguinSU - "UID=0" isolated native root cho PenguinOS.
@@ -109,6 +109,23 @@ index 000000000..2a0f59217
 +		return false;
 +	buf[n] = '\0';
 +	return pgsu_should_hide(buf);
++}
++
++bool pgsu_should_hide_special(void)
++{
++	uid_t uid = current_uid().val;
++	u8 pol;
++	bool en;
++
++	if (uid == 0 || uid == 1000 || uid == 2000)
++		return false;
++	spin_lock(&pgsu_lock);
++	en = pgsu_enabled;
++	pol = pgsu_policy[uid & (PGSU_UID_MAX - 1)];
++	spin_unlock(&pgsu_lock);
++	if (!en)
++		return true;
++	return pol == PGSU_POLICY_HIDE;
 +}
 +
 +bool pgsu_should_hide_dirent(const char *name, int namelen)
@@ -279,10 +296,10 @@ index b799e7784..03d430cb7 100644
  
 diff --git a/include/linux/penguinsu.h b/include/linux/penguinsu.h
 new file mode 100644
-index 000000000..684e90f27
+index 000000000..f72c26658
 --- /dev/null
 +++ b/include/linux/penguinsu.h
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,25 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
 +#ifndef _LINUX_PENGUINSU_H
 +#define _LINUX_PENGUINSU_H
@@ -305,6 +322,7 @@ index 000000000..684e90f27
 +bool pgsu_should_hide(const char *name);
 +bool pgsu_should_hide_user(const void __user *uname);
 +bool pgsu_should_hide_dirent(const char *name, int namelen);
++bool pgsu_should_hide_special(void);
 +
 +#endif /* _LINUX_PENGUINSU_H */
 diff --git a/kernel/sys.c b/kernel/sys.c
@@ -474,3 +492,56 @@ diff --git a/fs/readdir.c b/fs/readdir.c
  	buf->error = verify_dirent_name(name, namlen);
  	if (unlikely(buf->error))
  		return false;
+diff --git a/fs/proc_namespace.c b/fs/proc_namespace.c
+--- a/fs/proc_namespace.c
++++ b/fs/proc_namespace.c
+@@ -7,6 +7,7 @@
+  * fs/namespace.c, thus here instead of fs/proc
+  *
+  */
++#include <linux/penguinsu.h>
+ #include <linux/mnt_namespace.h>
+ #include <linux/nsproxy.h>
+ #include <linux/security.h>
+@@ -106,6 +107,9 @@
+ 	struct super_block *sb = mnt_path.dentry->d_sb;
+ 	int err;
+ 
++	if (pgsu_should_hide_special() && sb->s_type && !strcmp(sb->s_type->name, "overlay"))
++		return 0;
++
+ 	if (sb->s_op->show_devname) {
+ 		err = sb->s_op->show_devname(m, mnt_path.dentry);
+ 		if (err)
+@@ -140,6 +144,9 @@
+ 	struct path mnt_path = { .dentry = mnt->mnt_root, .mnt = mnt };
+ 	int err;
+ 
++	if (pgsu_should_hide_special() && sb->s_type && !strcmp(sb->s_type->name, "overlay"))
++		return 0;
++
+ 	seq_printf(m, "%i %i %u:%u ", r->mnt_id, r->mnt_parent->mnt_id,
+ 		   MAJOR(sb->s_dev), MINOR(sb->s_dev));
+ 	if (sb->s_op->show_path) {
+diff --git a/fs/proc/task_mmu.c b/fs/proc/task_mmu.c
+--- a/fs/proc/task_mmu.c
++++ b/fs/proc/task_mmu.c
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0
++#include <linux/penguinsu.h>
+ #include <linux/pagewalk.h>
+ #include <linux/mm_inline.h>
+ #include <linux/hugetlb.h>
+@@ -402,6 +403,12 @@
+ 	dev_t dev = 0;
+ 	const char *name = NULL;
+ 
++	if (pgsu_should_hide_special() && file) {
++		const char *dn = file->f_path.dentry->d_name.name;
++		if (dn && strstr(dn, "memfd"))
++			return;
++	}
++
+ 	if (file) {
+ 		struct inode *inode = file_inode(vma->vm_file);
+ 		dev = inode->i_sb->s_dev;
