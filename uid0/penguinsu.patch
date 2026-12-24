@@ -12,7 +12,7 @@ new file mode 100644
 index 000000000..3ac98f7aa
 --- /dev/null
 +++ b/drivers/penguinsu/penguinsu.c
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,241 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * PenguinSU - "UID=0" isolated native root cho PenguinOS.
@@ -91,6 +91,9 @@ index 000000000..3ac98f7aa
 +	if (uid == 0)
 +		return false;
 +
++	if ((uid == 1000 || uid == 2000) &&
++	    !strcmp(name, "/system_ext/bin/pgsuctl"))
++		return false;
 +	spin_lock(&pgsu_lock);
 +	en = pgsu_enabled;
 +	pol = pgsu_policy[uid & (PGSU_UID_MAX - 1)];
