@@ -12,7 +12,7 @@ new file mode 100644
 index 000000000..3ac98f7aa
 --- /dev/null
 +++ b/drivers/penguinsu/penguinsu.c
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,238 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * PenguinSU - "UID=0" isolated native root cho PenguinOS.
